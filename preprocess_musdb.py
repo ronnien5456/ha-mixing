@@ -4,7 +4,7 @@ import soundfile as sf
 import stempeg
 import librosa
 import scipy
-from  HearingLossSim import HearingLossSimulator
+from  hl_sim import HearingLossSimulator
 from listener_augmentor import ClarityListenerAugmentor
 
 from automix.utils_data_normalization import (
@@ -161,7 +161,7 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
 
 
 
-            output_wav_path = os.path.join(song_out_dir, f"{stem_name}.wav")
+            output_wav_path = os.path.join(song_out_dir, f"{stem_name}_{profile["id"]}.wav")
             sf.write(output_wav_path, final_processed_stem, sr, subtype='PCM_16')
 
 if __name__ == "__main__":
