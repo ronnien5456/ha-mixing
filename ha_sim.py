@@ -7,7 +7,7 @@ class HearingAidSimulator:
         #ISO 389-1  reference frequencies
         self.frequencies = np.array([250, 500, 1000, 2000, 4000, 8000])
 
-    def apply(self, audio, hearing_loss_db):
+    def apply(self,audio, hearing_loss_db):
         output_audio = np.copy(audio)
         
         #ISO 389-1  reference k factors 
