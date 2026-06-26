@@ -9,6 +9,8 @@ class HearingAidSimulator:
 
     def apply(self,audio, hearing_loss_db):
         output_audio = np.copy(audio)
+
+        hearing_loss_db = np.array(hearing_loss_db)
         
         #ISO 389-1  reference k factors 
         k_factors = np.array([25.5, 11.5, 7.0, 9.0, 9.5, 13.0])
@@ -18,6 +20,8 @@ class HearingAidSimulator:
         nyquist = self.sr / 2
 
         extended_freqs = np.concatenate(([0], self.frequencies, [nyquist]))
+
+        print(hearing_loss_db)
 
         target_gains_db = x_factor + (0.05 * hearing_loss_db) + k_factors
         target_gains_db = np.clip(target_gains_db, a_min=0, a_max=None)
