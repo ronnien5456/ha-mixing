@@ -4,12 +4,20 @@ import soundfile as sf
 import stempeg
 import librosa
 import scipy
+import torch
 from  hl_sim import HearingLossSimulator
 from listener_augmentor import ClarityListenerAugmentor
+from clarity.enhancer.nalr import NALR
+from clarity.utils.audiogram import Audiogram
+from clarity.predictor.torch_msbg import MSBGHearingModel
+from clarity.evaluator.msbg.msbg import Ear
 
 from automix.utils_data_normalization import (
     lufs_normalize, compute_stft, get_eq_matching, get_SPS
 )
+
+TARGET_SR = 16000
+AUDIOGRAM_FREQ = np.array([250, 500, 1000, 2000, 4000, 8000])
 
 
 def local_get_eq_matching(audio_t, ref_spec, sr=44100, n_fft=65536, hop_length=1024, lufs=-14):
@@ -84,7 +92,7 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
 
         #sample from realistic hearing aid profiles
 
-        hl_sim = HearingLossSimulator(sr=sr)
+        # hl_sim = HearingLossSimulator(sr=sr)
 
         for stem_name, index in STEM_INDICES.items():
 
@@ -126,9 +134,26 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
             right_audio = eq_mapped.copy()
 
             print(f"Post-EQ Match Max Peak: {np.max(np.abs(left_audio)):.4f}")
+
+
+            user_audiogram_l = np.array(profile["loss_left"])
+            user_audiogram_r = np.array(profile["loss_right"])
+
+            audiogram_obj_l = Audiogram(levels=user_audiogram_l, frequencies=AUDIOGRAM_FREQ)
+            audiogram_obj_r = Audiogram(levels=user_audiogram_l, frequencies=AUDIOGRAM_FREQ)
+
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+            diff_ear_l = MSBGHearingModel(audiogram=user_audiogram_l, audiometric=AUDIOGRAM_FREQ, sr=44100).to(device)
+            diff_ear_r = MSBGHearingModel(audiogram=user_audiogram_r, audiometric=AUDIOGRAM_FREQ, sr=44100).to(device)
+
             
-            simulated_left = hl_sim.apply(left_audio, profile["loss_left"])
-            simulated_right = hl_sim.apply(right_audio,profile["loss_right"])
+            # simulated_left = hl_sim.apply(left_audio, profile["loss_left"])
+            # simulated_right = hl_sim.apply(right_audio,profile["loss_right"])
+
+            simulated_left= diff_ear_l(left_audio)
+            simulated_right= diff_ear_r(right_audio)
+
 
             print(f"Post-Simulator Left Max Peak: {np.max(np.abs(simulated_left)):.4f}")
             print(f"Post-Simulator Right Max Peak: {np.max(np.abs(simulated_right)):.4f}")
@@ -142,7 +167,6 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
                simulated_audio = simulated_audio / max_peak
             
             print(f"Post-Scaling Max Peak: {np.max(np.abs(simulated_audio)):.4f}")
-            
           
             final_processed_stem = lufs_normalize(simulated_audio, sr, target_lufs, log=False)
             print(f"lufs_normalize succeeded. Final Max Peak: {np.max(np.abs(final_processed_stem)):.4f}")
@@ -151,7 +175,6 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
             if final_peak > 1.0:
                 print(f" Final LUFS normalization caused clipping ({final_peak:.4f}). Applying emergency peak scale down.")
                 final_processed_stem = final_processed_stem / final_peak
-        
 
             print("====================================================\n")
               
