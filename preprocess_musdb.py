@@ -48,7 +48,7 @@ def local_get_eq_matching(audio_t, ref_spec, sr=44100, n_fft=65536, hop_length=1
 
    return lufs_normalize(processed_mono, sr, lufs)
 
-def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
+def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-35):
 
     os.makedirs(cached_output_dir, exist_ok=True)
 
@@ -67,16 +67,28 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
       if file_name.endswith('.stem.mp4'):
         song_title = file_name.replace(".stem.mp4", "").strip()
         song_out_dir = os.path.join(cached_output_dir, song_title)
+
+        if os.path.exists(song_out_dir):
+           print(f"{song_out_dir} already exists. Skipping this song.")
+           continue
+
         os.makedirs(song_out_dir, exist_ok=True)
 
         full_file_path = os.path.join(musdb_raw_dir, file_name)
         print(f"Demuxing & Preprocessing: {song_title}")
 
+        info = stempeg.Info(full_file_path)
+        total_duration = info.duration(0)
+
         try:
-          stems, sr = stempeg.read_stems(full_file_path)
+          if total_duration > 30.0:
+            stems, sr = stempeg.read_stems(full_file_path, sample_rate=16000, start=30, duration=6)
+          else:
+            stems, sr = stempeg.read_stems(full_file_path, sample_rate=16000, start=5, duration=6)
         except Exception as e:
           print(f" Error reading {file_name}: {e}. Skipping track.")
           continue
+        
 
         
         mix_audio = stems[0]
@@ -107,6 +119,13 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
             print("Shape of extracted stem_audio:", stem_audio.shape)
             print("Max volume level in this stem:", np.max(np.abs(stem_audio)))
 
+            if np.max(np.abs(stem_audio)) == 0:
+               print(f"Skipping processing for silent stem: {stem_name}")
+               simulated_stereo = np.zeros((96000, 2))
+               output_wav_path = os.path.join(song_out_dir, f"{stem_name}_{profile['id']}.wav")
+               sf.write(output_wav_path, simulated_stereo, sr, subtype='PCM_16') 
+               continue 
+
 
             print(f"\n======== DIAGNOSING CRASH ON STEM: {stem_name} ========")
             print(f"Raw Input Max Peak: {np.max(np.abs(stem_audio)):.4f}")  
@@ -124,7 +143,6 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
                     hop_length=hop_eq,
                     lufs=target_lufs
                 )
-            
 
             eq_mapped_peak = np.max(np.abs(eq_mapped))
             if eq_mapped_peak > 1.0:
@@ -134,7 +152,6 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
             right_audio = eq_mapped.copy()
 
             print(f"Post-EQ Match Max Peak: {np.max(np.abs(left_audio)):.4f}")
-
 
             user_audiogram_l = np.array(profile["loss_left"])
             user_audiogram_r = np.array(profile["loss_right"])
@@ -146,13 +163,18 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
 
             diff_ear_l = MSBGHearingModel(audiogram=user_audiogram_l, audiometric=AUDIOGRAM_FREQ, sr=44100).to(device)
             diff_ear_r = MSBGHearingModel(audiogram=user_audiogram_r, audiometric=AUDIOGRAM_FREQ, sr=44100).to(device)
-
             
             # simulated_left = hl_sim.apply(left_audio, profile["loss_left"])
             # simulated_right = hl_sim.apply(right_audio,profile["loss_right"])
 
+            left_audio = torch.from_numpy(left_audio).float().unsqueeze(0)
+            right_audio = torch.from_numpy(right_audio).float().unsqueeze(0)
+
             simulated_left= diff_ear_l(left_audio)
             simulated_right= diff_ear_r(right_audio)
+
+            simulated_left = simulated_left.squeeze(0).detach().cpu().numpy()
+            simulated_right = simulated_right.squeeze(0).detach().cpu().numpy()
 
 
             print(f"Post-Simulator Left Max Peak: {np.max(np.abs(simulated_left)):.4f}")
@@ -183,8 +205,7 @@ def preprocess_all_stems(musdb_raw_dir, cached_output_dir, target_lufs=-30):
                 final_processed_stem = np.expand_dims(final_processed_stem, axis=1)
 
 
-
-            output_wav_path = os.path.join(song_out_dir, f"{stem_name}_{profile["id"]}.wav")
+            output_wav_path = os.path.join(song_out_dir, f"{stem_name}_{profile['id']}.wav")
             sf.write(output_wav_path, final_processed_stem, sr, subtype='PCM_16')
 
 if __name__ == "__main__":
