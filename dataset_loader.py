@@ -10,48 +10,13 @@ import numpy as np
 
 class PreprocessedMUSDBDataset(Dataset):
 
-    def openl3generate(self,audio_path, sr=44100):
-                    audio, native_sr = sf.read(audio_path)
-                    # audio, _ = torchaudio.load(audio_path, backend="soundfile")
-                    # audio = audio.numpy().squeeze()
-
-                    audio = audio.squeeze()
-
-                    emb, _ = openl3.get_audio_embedding(
-                        audio, sr,
-                        content_type="music",
-                        embedding_size=512,
-                        hop_size=0.1
-                    )
-
-                    return emb.mean(axis=0)
     
-    def __init__(self, root_dir, folder_names, target_sr=44100, duration_sec=1,precompute_embeddings=True):
+    def __init__(self, root_dir, folder_names, target_sr=44100, duration_sec=1):
         self.root_dir = root_dir
         self.folder_names = folder_names
         self.target_sr = target_sr
         self.max_samples = target_sr * duration_sec
 
-        if precompute_embeddings:
-            self.embeddings = []
-            for idx in range(len(folder_names)):
-                song_folder = os.path.join(self.root_dir, self.folder_names[idx])
-                song_file = os.path.join(song_folder,"mixture.wav")
-
-                emb_path = os.path.join(song_folder,"openl3_embedding.npy")
-
-                if os.path.exists(emb_path):
-                #   print(f"Loading embedding for song {self.folder_names[idx]}")
-                  emb = np.load(emb_path)
-                else:
-                #   print(f"saving embedding for song {self.folder_names[idx]}")
-                  print(emb_path)
-                  emb = self.openl3generate(song_file)
-                  np.save(emb_path, emb)
-                
-                self.embeddings.append(emb)
-        else:
-            self.embeddings = None
 
     def __len__(self):
         return len(self.folder_names)
