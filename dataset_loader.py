@@ -4,7 +4,6 @@ import torch
 import soundfile as sf
 from torch.utils.data import Dataset, DataLoader
 import scipy.signal
-import openl3
 import numpy as np
 
 
