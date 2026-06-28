@@ -1,0 +1,25 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+jupyter
+numpy
+pandas
+scipy
+scikit-learn
+matplotlib
+seaborn
+scikit-image
+opencv-python
+albumentations
+tensorboard
+mlflow
+soundfile
+stempeg
+torch
+torchaudio
+torchvision
+librosa
+pyloudnorm
+openl3>=0.4.0
+pyclarity
+auraloss
+aubio
+git+https://github.com/csteinmetz1/pymixconsole.git
