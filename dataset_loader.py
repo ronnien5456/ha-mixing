@@ -44,10 +44,13 @@ class PreprocessedMUSDBDataset(Dataset):
         #     if waveform.shape[0]>2 :
         #       waveform = waveform[:2, :]
 
+        print(f"After tensor: {waveform.shape}")
+
         if sr != self.target_sr:
             num_samples = int(len(waveform) * self.target_sr / sr)
-            waveform_np = waveform.numpy()
-            resampled = scipy.signal.resample(waveform_np, num_samples,axis=1)
+            # waveform_np = waveform.numpy()
+            # resampled = scipy.signal.resample(waveform_np, num_samples,axis=1)
+            resampled = scipy.signal.resample(waveform, num_samples, axis=0)
             waveform = torch.from_numpy(resampled)
 
         print(f"After All: {waveform.shape}")
