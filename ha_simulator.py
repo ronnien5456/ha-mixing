@@ -5,8 +5,6 @@ import torch.nn as nn
 from clarity.enhancer.nalr import NALR
 from clarity.utils.audiogram import Audiogram
 from clarity.predictor.torch_msbg import MSBGHearingModel
-import torchaudio.functional as F
-import pyloudnorm as pyln
 from listener_augmentor import ClarityListenerAugmentor
 
 AUDIOGRAM_FREQ = [250, 500, 1000, 2000, 4000, 8000]
@@ -69,7 +67,6 @@ class HearingAidSimulator():
            diff_ear_l = MSBGHearingModel(audiogram=user_audiogram_l, audiometric=AUDIOGRAM_FREQ, sr=self.sample_rate).to(device)
            diff_ear_r = MSBGHearingModel(audiogram=user_audiogram_r, audiometric=AUDIOGRAM_FREQ, sr=self.sample_rate).to(device)
            
-           print("check1")
            input_to_ear_l = differentiable_ha_output[:, 0, :]
            input_to_ear_r = differentiable_ha_output[:, 1, :]
 
@@ -77,7 +74,6 @@ class HearingAidSimulator():
            simulated_audio_r = diff_ear_r(input_to_ear_r) 
 
            targets3d = targets[i].unsqueeze(0)
-           print("check2")
 
            target_audio_left = targets3d[:, 0:1, :].squeeze(1)
            target_audio_right = targets3d[:, 1:2, :].squeeze(1)
