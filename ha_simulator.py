@@ -20,8 +20,8 @@ class HearingAidSimulator():
       
       Args:
          nfir: Number of FIR filter taps
-         sample_rate: Audio sample rate (should match training data)
-         device: torch device to use (auto-detect if None)
+         sample_rate: Audio sample rate 
+         device: torch device to use
       """
       self.nfir = nfir
       self.sample_rate = sample_rate
@@ -36,17 +36,13 @@ class HearingAidSimulator():
       self._ear_model_cache = {}
       self._orig_ear_model_cache = {}
 
-   def apply(self, predictions, targets, ha_ids, ear_sim=True, use_original_msbg=False):
+   def apply(self, predictions, targets,profile, use_original_msbg=False):
       """
       Apply hearing aid and optional ear simulation pipeline to batch of audio.
       
       Args:
          predictions: Model output predictions [batch, 2, samples]
          targets: Target reference audio [batch, 2, samples]  
-         ha_ids: List of listener profile dictionaries for each batch item
-         ear_sim: If True (default), also run the MSBG ear simulator. If False,
-                  return None for corrected_audio, which is much faster and avoids
-                  the non-differentiable parts of the ear model.
          use_original_msbg: If True, use the original (non-differentiable) clarity
                   torch_msbg MSBGHearingModel for evaluation. Default False keeps the
                   differentiable torch_msbg_mbstoi HearingLoss for training.
@@ -54,7 +50,7 @@ class HearingAidSimulator():
       Returns:
          Tuple of (ha_audio, corrected_audio, target_ha_audio)
          - ha_audio: After hearing aid processing (before ear sim)
-         - corrected_audio: After full HA + ear simulation (or None if ear_sim=False)
+         - corrected_audio: After full HA + ear simulation 
          - target_ha_audio: Target audio after HA processing (for reference)
       """
       ha_audio = []
@@ -73,29 +69,23 @@ class HearingAidSimulator():
       targets = targets.float()
 
       for i in range(predictions.shape[0]):    
-         profile = ha_ids[i]
          profile_id = profile["id"]
          
          user_audiogram_l = np.clip(np.array(profile["loss_left"]), 0.1, 104.9)
          user_audiogram_r = np.clip(np.array(profile["loss_right"]), 0.1, 104.9)
          
-         # Use cached NALR filters if available for this listener profile
-         if profile_id in self._filter_cache:
-            weight_l, weight_r = self._filter_cache[profile_id]
-         else:
-            ha_prescription = NALR(nfir=self.nfir, sample_rate=self.sample_rate)
+         ha_prescription = NALR(nfir=self.nfir, sample_rate=self.sample_rate)
+         
+         audiogram_obj_l = Audiogram(levels=user_audiogram_l, frequencies=AUDIOGRAM_FREQ)
+         audiogram_obj_r = Audiogram(levels=user_audiogram_r, frequencies=AUDIOGRAM_FREQ)
+         
+         filter_coefficients_l, _ = ha_prescription.build(audiogram_obj_l)
+         filter_coefficients_r, _ = ha_prescription.build(audiogram_obj_r)
+         
+         # Convert to differentiable torch tensors
+         weight_l = torch.tensor(filter_coefficients_l, dtype=torch.float32).view(1, 1, -1).to(self.device)
+         weight_r = torch.tensor(filter_coefficients_r, dtype=torch.float32).view(1, 1, -1).to(self.device)
             
-            audiogram_obj_l = Audiogram(levels=user_audiogram_l, frequencies=AUDIOGRAM_FREQ)
-            audiogram_obj_r = Audiogram(levels=user_audiogram_r, frequencies=AUDIOGRAM_FREQ)
-            
-            filter_coefficients_l, _ = ha_prescription.build(audiogram_obj_l)
-            filter_coefficients_r, _ = ha_prescription.build(audiogram_obj_r)
-            
-            # Convert to differentiable torch tensors
-            weight_l = torch.tensor(filter_coefficients_l, dtype=torch.float32).view(1, 1, -1).to(self.device)
-            weight_r = torch.tensor(filter_coefficients_r, dtype=torch.float32).view(1, 1, -1).to(self.device)
-            
-            self._filter_cache[profile_id] = (weight_l, weight_r)
          
          # Extract stereo channels for this sample
          predictions_sample = predictions[i]  # [2, samples]
@@ -136,58 +126,58 @@ class HearingAidSimulator():
 
          # Optional MSBG ear simulation
          stereo_aid = None
-         if ear_sim:
-            # HA output to feed into the ear model [1, samples] per channel
-            input_to_ear_l = differentiable_ha_output[:, 0, :]
-            input_to_ear_r = differentiable_ha_output[:, 1, :]
+         
+         # HA output to feed into the ear model [1, samples] per channel
+         input_to_ear_l = differentiable_ha_output[:, 0, :]
+         input_to_ear_r = differentiable_ha_output[:, 1, :]
 
-            if use_original_msbg:
-               # Original (non-differentiable) MSBGHearingModel for final evaluation
-               if profile_id in self._orig_ear_model_cache:
-                  orig_ear_l, orig_ear_r = self._orig_ear_model_cache[profile_id]
-               else:
-                  orig_ear_l = OrigMSBGHearingModel(
-                     audiogram=user_audiogram_l,
-                     audiometric=np.array(AUDIOGRAM_FREQ),
-                     sr=self.sample_rate,
-                     device=str(self.device)
-                  ).to(self.device)
-                  orig_ear_r = OrigMSBGHearingModel(
-                     audiogram=user_audiogram_r,
-                     audiometric=np.array(AUDIOGRAM_FREQ),
-                     sr=self.sample_rate,
-                     device=str(self.device)
-                  ).to(self.device)
-                  self._orig_ear_model_cache[profile_id] = (orig_ear_l, orig_ear_r)
-
-               with torch.no_grad():
-                  orig_ear_l.eval()
-                  orig_ear_r.eval()
-                  simulated_audio_l = orig_ear_l(input_to_ear_l.float())[0]
-                  simulated_audio_r = orig_ear_r(input_to_ear_r.float())[0]
-
-               stereo_aid = torch.stack([simulated_audio_l, simulated_audio_r], dim=0)  # [2, samples]
+         if use_original_msbg:
+            # Original (non-differentiable) MSBGHearingModel for final evaluation
+            if profile_id in self._orig_ear_model_cache:
+               orig_ear_l, orig_ear_r = self._orig_ear_model_cache[profile_id]
             else:
-               # Differentiable torch_msbg_mbstoi HearingLoss for training
-               if profile_id in self._ear_model_cache:
-                  diff_ear_l, diff_ear_r = self._ear_model_cache[profile_id]
-               else:
-                  audiogram_l = MSBGAudiogram(levels=user_audiogram_l, cfs=np.array(AUDIOGRAM_FREQ))
-                  audiogram_r = MSBGAudiogram(levels=user_audiogram_r, cfs=np.array(AUDIOGRAM_FREQ))
-                  diff_ear_l = HearingLoss(audiogram_l).to(self.device)
-                  diff_ear_r = HearingLoss(audiogram_r).to(self.device)
-                  self._ear_model_cache[profile_id] = (diff_ear_l, diff_ear_r)
+               orig_ear_l = OrigMSBGHearingModel(
+                  audiogram=user_audiogram_l,
+                  audiometric=np.array(AUDIOGRAM_FREQ),
+                  sr=self.sample_rate,
+                  device=str(self.device)
+               ).to(self.device)
+               orig_ear_r = OrigMSBGHearingModel(
+                  audiogram=user_audiogram_r,
+                  audiometric=np.array(AUDIOGRAM_FREQ),
+                  sr=self.sample_rate,
+                  device=str(self.device)
+               ).to(self.device)
+               self._orig_ear_model_cache[profile_id] = (orig_ear_l, orig_ear_r)
 
-               simulated_audio_l = diff_ear_l(input_to_ear_l.to(torch.float64))[0].to(torch.float32)
-               simulated_audio_r = diff_ear_r(input_to_ear_r.to(torch.float64))[0].to(torch.float32)
+            with torch.no_grad():
+               orig_ear_l.eval()
+               orig_ear_r.eval()
+               simulated_audio_l = orig_ear_l(input_to_ear_l.float())[0]
+               simulated_audio_r = orig_ear_r(input_to_ear_r.float())[0]
 
-               # corrected_audio: prediction after hearing aid + ear simulator (clamp to target range)
-               stereo_aid = torch.clamp(
-                  torch.stack([simulated_audio_l, simulated_audio_r], dim=0), min=-1.0, max=1.0
-               )  # [2, samples]
+            stereo_aid = torch.stack([simulated_audio_l, simulated_audio_r], dim=0)  # [2, samples]
+         else:
+            # Differentiable torch_msbg_mbstoi HearingLoss for training
+            if profile_id in self._ear_model_cache:
+               diff_ear_l, diff_ear_r = self._ear_model_cache[profile_id]
+            else:
+               audiogram_l = MSBGAudiogram(levels=user_audiogram_l, cfs=np.array(AUDIOGRAM_FREQ))
+               audiogram_r = MSBGAudiogram(levels=user_audiogram_r, cfs=np.array(AUDIOGRAM_FREQ))
+               diff_ear_l = HearingLoss(audiogram_l).to(self.device)
+               diff_ear_r = HearingLoss(audiogram_r).to(self.device)
+               self._ear_model_cache[profile_id] = (diff_ear_l, diff_ear_r)
+
+            simulated_audio_l = diff_ear_l(input_to_ear_l.to(torch.float64))[0].to(torch.float32)
+            simulated_audio_r = diff_ear_r(input_to_ear_r.to(torch.float64))[0].to(torch.float32)
+
+            # corrected_audio: prediction after hearing aid + ear simulator (clamp to target range)
+            stereo_aid = torch.clamp(
+               torch.stack([simulated_audio_l, simulated_audio_r], dim=0), min=-1.0, max=1.0
+            )  # [2, samples]
          
          ha_audio.append(stereo_ha.float())
-         corrected_audio.append(stereo_aid.float() if stereo_aid is not None else None)
+         corrected_audio.append(stereo_aid.float())
          target_ha_audio.append(stereo_ha_target.float())
 
       return ha_audio, corrected_audio, target_ha_audio
