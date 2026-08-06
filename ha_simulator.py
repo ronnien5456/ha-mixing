@@ -7,7 +7,6 @@ from clarity.enhancer.nalr import NALR
 from clarity.utils.audiogram import Audiogram
 from hearing_loss import HearingLoss
 from MSBG.audiogram import Audiogram as MSBGAudiogram
-from listener_augmentor import ClarityListenerAugmentor
 from clarity.predictor.torch_msbg import MSBGHearingModel
 
 AUDIOGRAM_FREQ = [250, 500, 1000, 2000, 4000, 8000]
