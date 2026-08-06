@@ -23,11 +23,6 @@ class HearingAidSimulator():
       else:
          self.device = device
 
-      # Cache expensive hearing-aid/ear-simulation objects per listener profile
-      self._filter_cache = {}
-      self._ear_model_cache = {}
-      self._orig_ear_model_cache = {}
-
    def apply(self, predictions, targets,profile, use_original_msbg=False):
 
       ha_audio = []
