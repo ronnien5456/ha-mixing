@@ -21,11 +21,13 @@ class PreprocessedMUSDBDataset(Dataset):
     def __len__(self):
         return len(self.folder_names)
     
-    def load_and_format(self, path):
+    def load_and_format(self, path, nonzero_mask=None):
         
         waveform, sr = sf.read(path)
-
-        waveform = waveform[np.any(waveform != 0, axis=1)]
+        
+        if nonzero_mask is None:
+            nonzero_mask = np.any(waveform != 0, axis=1)
+        waveform = waveform[nonzero_mask]
         
         waveform = torch.from_numpy(waveform).float()
 
@@ -41,31 +43,36 @@ class PreprocessedMUSDBDataset(Dataset):
             waveform = waveform[:self.max_samples, :]
         
         
-        return waveform.permute(1, 0) 
+        return waveform.permute(1, 0), nonzero_mask
     
     def __getitem__(self, idx):
         song_folder = os.path.join(self.root_dir, self.folder_names[idx])
         
         stem_files = {name: None for name in self.stem_names}
         mixture_tensor = None
+        mask = None
         
-        for file in sorted(os.listdir(song_folder)):
+        wav_files = [f for f in sorted(os.listdir(song_folder)) if f.endswith(('.wav'))]
+        
+        #Load mixture first to get the mask
+        for file in wav_files:
+            if 'mixture' in file.lower():
+                file_path = os.path.join(song_folder, file)
+                mixture_tensor, mask = self.load_and_format(file_path)
+                break
+        
+        # Load stems using the mixture's mask
+        for file in wav_files:
             file_path = os.path.join(song_folder, file)
             
-            if not file.endswith(('.wav')):
-                continue
-            
-            if "mixture" in file.lower():
-                mixture_tensor = self.load_and_format(file_path)
-            else:
-                for stem_name in self.stem_names:
-                    if stem_name in file.lower():
-                        stem_files[stem_name] = self.load_and_format(file_path)
-                        break
+            for stem_name in self.stem_names:
+                if stem_name in file.lower():
+                    stem_files[stem_name], _ = self.load_and_format(file_path, nonzero_mask=mask)
+                    break
         
         stems_tensor = torch.stack([stem_files[name] for name in self.stem_names], dim=0)
         
         model_input = torch.cat([mixture_tensor.unsqueeze(0), stems_tensor], dim=0)
         
         # Output shape:[5,2,samples]
-        return model_input,self.folder_names[idx]
+        return model_input, self.folder_names[idx]
