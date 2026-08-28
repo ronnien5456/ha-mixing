@@ -6,7 +6,6 @@ scipy
 scikit-learn
 matplotlib
 seaborn
-scikit-image
 opencv-python
 albumentations
 tensorboard
@@ -18,7 +17,6 @@ torchaudio
 torchvision
 librosa
 pyloudnorm
-openl3>=0.4.0
 pyclarity
 auraloss
 aubio
